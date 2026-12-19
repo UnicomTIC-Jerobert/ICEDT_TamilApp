@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Net;
 using System.Security.Authentication;
@@ -28,10 +28,8 @@ namespace ICEDT_TamilApp.Web.Middlewares
 
         public async Task InvokeAsync(HttpContext context)
         {
-            // --- FIX 1: Ignore Swagger Requests ---
-            // If the request is for Swagger, don't wrap the response.
-            // This prevents the middleware from interfering with the Swagger UI.
-            if (context.Request.Path.StartsWithSegments("/swagger"))
+            // Only wrap /api requests; let Swagger, Razor Pages, static files, and root/bot probes pass through untouched
+            if (!context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
             {
                 await _next(context);
                 return;
@@ -65,10 +63,10 @@ namespace ICEDT_TamilApp.Web.Middlewares
                 // Rewind the memory stream to the beginning to read its content
                 newBodyStream.Seek(0, SeekOrigin.Begin);
 
-                // --- FIX 2: Gracefully handle file types and empty successful responses ---
-                // If the response is a file or a successful but empty response (like 204 No Content),
-                // just copy the (empty) stream back and finish. Don't wrap it.
-                if (IsFileType(context.Response.ContentType) || newBodyStream.Length == 0)
+                // --- FIX 2: Gracefully handle file types, non-JSON responses, and empty responses ---
+                // If the response is a file, non-JSON (e.g. HTML/text), or empty (like 204 No Content),
+                // just copy the stream back and finish without attempting JSON deserialization.
+                if (IsFileType(context.Response.ContentType) || newBodyStream.Length == 0 || !IsJsonContentType(context.Response.ContentType))
                 {
                     newBodyStream.Seek(0, SeekOrigin.Begin);
                     await newBodyStream.CopyToAsync(originalBodyStream);
@@ -155,6 +153,15 @@ namespace ICEDT_TamilApp.Web.Middlewares
             };
 
             return fileTypes.Any(t => contentType.StartsWith(t, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool IsJsonContentType(string? contentType)
+        {
+            if (string.IsNullOrEmpty(contentType))
+                return false;
+
+            return contentType.Contains("application/json", StringComparison.OrdinalIgnoreCase)
+                || contentType.Contains("+json", StringComparison.OrdinalIgnoreCase);
         }
     }
 
